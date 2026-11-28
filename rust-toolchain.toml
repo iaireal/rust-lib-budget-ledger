@@ -1,0 +1,5 @@
+# rustup reads this file and installs what it lists the first time cargo runs
+# in this folder.
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy"]
