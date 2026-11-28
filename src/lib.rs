@@ -1,3 +1,9 @@
+//! The bookkeeping rules of iaireal.
+
+mod money;
+
+pub use money::Money;
+
 pub fn add(left: u64, right: u64) -> u64 {
     left + right
 }

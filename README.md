@@ -5,9 +5,14 @@ personal budgeting for Brazilians. The crate is named `budget-ledger`.
 
 ## Status
 
-The library is at its very beginning. Today it has a single placeholder function, `add`,
-which exists so the other iaireal repositories have something to depend on while the
-project's structure is built. None of the bookkeeping described below is implemented yet.
+The library is at its very beginning. Today it has:
+
+- `Money`, an amount in reais stored as a whole number of centavos. Two amounts can be
+  added with `+`.
+- `add`, a placeholder function that exists so the other iaireal repositories have
+  something to depend on while the project's structure is built.
+
+None of the bookkeeping described below is implemented yet.
 
 ## What it is for
 
@@ -55,7 +60,8 @@ cargo clippy --all-targets -- -D warnings    # run the linter
 
 | Path | Contents |
 | ---- | -------- |
-| `src/lib.rs` | The library and its tests |
+| `src/lib.rs` | The library's starting point: lists the modules and what they make public |
+| `src/money.rs` | The `Money` type and its tests |
 | `Cargo.toml` | The Rust package and its dependencies |
 | `rust-toolchain.toml` | The Rust version and components rustup installs |
 | `.github/workflows/ci.yml` | Runs the formatter, the linter and the tests on every pull request and on every push to `main` |
