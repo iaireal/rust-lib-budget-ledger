@@ -63,3 +63,5 @@ cargo clippy --all-targets -- -D warnings    # run the linter
 | `src/lib.rs` | The library's starting point: lists the modules and what they make public |
 | `src/money.rs` | The `Money` type and its tests |
 | `Cargo.toml` | The Rust package and its dependencies |
+| `rust-toolchain.toml` | The Rust version and components rustup installs |
+| `.github/workflows/ci.yml` | Runs the formatter, the linter and the tests on every pull request and on every push to `main` |
