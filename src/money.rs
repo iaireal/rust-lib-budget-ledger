@@ -26,6 +26,22 @@ impl Money {
     pub fn centavos(self) -> i64 {
         self.centavos
     }
+
+    /// Says whether the amount is exactly zero.
+    pub fn is_zero(self) -> bool {
+        self.centavos == 0
+    }
+
+    /// Adds two amounts, without ever stopping the program.
+    ///
+    /// The answer is an `Option`: `Some(sum)` when the sum fits in an `i64`,
+    /// and `None` when it does not. Use this instead of `+` when the amounts
+    /// come from outside the program, so a huge number is answered with an
+    /// error instead of a crash.
+    pub fn checked_add(self, other: Money) -> Option<Money> {
+        let centavos = self.centavos.checked_add(other.centavos)?;
+        Some(Money { centavos })
+    }
 }
 
 /// Lets two amounts be added with `+`.
@@ -95,5 +111,33 @@ mod tests {
     #[should_panic(expected = "does not fit in an i64")]
     fn stops_when_the_sum_is_too_large() {
         let _ = Money::from_centavos(i64::MAX) + Money::from_centavos(1);
+    }
+
+    #[test]
+    fn checked_add_gives_the_sum_when_it_fits() {
+        let sum = Money::from_centavos(1000).checked_add(Money::from_centavos(234));
+
+        assert_eq!(sum, Some(Money::from_centavos(1234)));
+    }
+
+    #[test]
+    fn checked_add_gives_nothing_when_the_sum_is_too_large() {
+        let sum = Money::from_centavos(i64::MAX).checked_add(Money::from_centavos(1));
+
+        assert_eq!(sum, None);
+    }
+
+    #[test]
+    fn checked_add_gives_nothing_when_the_sum_is_too_small() {
+        let sum = Money::from_centavos(i64::MIN).checked_add(Money::from_centavos(-1));
+
+        assert_eq!(sum, None);
+    }
+
+    #[test]
+    fn zero_is_zero_and_other_amounts_are_not() {
+        assert!(Money::from_centavos(0).is_zero());
+        assert!(!Money::from_centavos(1).is_zero());
+        assert!(!Money::from_centavos(-1).is_zero());
     }
 }
