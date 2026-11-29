@@ -270,6 +270,97 @@ pub fn available(
     to_money(assigned - spent)
 }
 
+/// Says whether an account is one that money comes in from: an income
+/// account or an equity account in the list.
+///
+/// `any` stops at the first account that matches, so an account that is
+/// listed twice still counts once.
+fn brings_money_in(account: AccountId, accounts: &[Account]) -> bool {
+    accounts.iter().any(|listed| {
+        listed.id() == account && matches!(listed.kind(), AccountKind::Income | AccountKind::Equity)
+    })
+}
+
+/// Works out how much money has come in and is still waiting to be given to
+/// an envelope, as of a month.
+///
+/// Money that has come in is the legs of income accounts (a salary) and of
+/// equity accounts (opening balances: what the user already had, or owed,
+/// when they started), in transactions dated in that month or earlier. From
+/// that, every assignment of that month or earlier is subtracted.
+///
+/// A result of zero means every real has been given a job. A negative
+/// result means more was assigned than came in.
+///
+/// The list of accounts tells the function which accounts are income and
+/// equity. A leg whose account is not in the list is not counted.
+/// Assignments and transactions of later months are ignored.
+///
+/// # Errors
+///
+/// Returns [`BudgetError::AmountTooLarge`] if the amount does not fit in
+/// [`Money`].
+///
+/// # Example
+///
+/// A salary of R$ 3.000,00 arrives in December and R$ 600,00 of it is
+/// assigned to groceries:
+///
+/// ```
+/// use budget_ledger::{
+///     ready_to_assign, Account, AccountId, AccountKind, Assignment, Date, Leg, Money, Month,
+///     Transaction,
+/// };
+///
+/// let checking = Account::new(AccountId::new(1), AccountKind::Asset);
+/// let groceries = Account::new(AccountId::new(2), AccountKind::Expense);
+/// let salary = Account::new(AccountId::new(3), AccountKind::Income);
+/// let accounts = [checking, groceries, salary];
+/// let december = Month::new(2026, 12).unwrap();
+///
+/// let transactions = vec![
+///     Transaction::new(Date::new(2026, 12, 5).unwrap(), vec![
+///         Leg::new(salary.id(), Money::from_centavos(-300000)),
+///         Leg::new(checking.id(), Money::from_centavos(300000)),
+///     ])
+///     .unwrap(),
+/// ];
+/// let assignments = vec![
+///     Assignment::new(groceries, december, Money::from_centavos(60000)).unwrap(),
+/// ];
+///
+/// // R$ 2.400,00 still has no job.
+/// let waiting = ready_to_assign(december, &accounts, &assignments, &transactions);
+/// assert_eq!(waiting, Ok(Money::from_centavos(240000)));
+/// ```
+pub fn ready_to_assign(
+    month: Month,
+    accounts: &[Account],
+    assignments: &[Assignment],
+    transactions: &[Transaction],
+) -> Result<Money, BudgetError> {
+    // Legs of income and equity accounts are negative when money enters the
+    // user's accounts (it leaves the salary account to enter checking), so
+    // this total is negative when money has come in.
+    let income_legs: i128 = transactions
+        .iter()
+        .filter(|transaction| transaction.date().month() <= month)
+        .flat_map(|transaction| transaction.legs())
+        .filter(|leg| brings_money_in(leg.account(), accounts))
+        .map(|leg| i128::from(leg.amount().centavos()))
+        .sum();
+
+    let assigned: i128 = assignments
+        .iter()
+        .filter(|assignment| assignment.month <= month)
+        .map(|assignment| i128::from(assignment.amount.centavos()))
+        .sum();
+
+    // `-income_legs` turns the sign around: money that came in, as a
+    // positive amount.
+    to_money(-income_legs - assigned)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -633,6 +724,245 @@ mod tests {
         let transactions = [purchase(2026, 12, 5, GROCERIES, 1)];
 
         let result = available(id(GROCERIES), month(2026, 12), &assignments, &transactions);
+
+        assert_eq!(result, Err(BudgetError::AmountTooLarge));
+    }
+
+    // ready_to_assign
+
+    /// More accounts of the tests: salary is 3, opening balances is 5, the
+    /// credit card is 6 and savings is 7.
+    const SALARY: u128 = 3;
+    const OPENING: u128 = 5;
+    const CARD: u128 = 6;
+    const SAVINGS: u128 = 7;
+
+    fn accounts() -> Vec<Account> {
+        vec![
+            Account::new(id(CHECKING), AccountKind::Asset),
+            Account::new(id(GROCERIES), AccountKind::Expense),
+            Account::new(id(SALARY), AccountKind::Income),
+            Account::new(id(RENT), AccountKind::Expense),
+            Account::new(id(OPENING), AccountKind::Equity),
+            Account::new(id(CARD), AccountKind::Liability),
+            Account::new(id(SAVINGS), AccountKind::Asset),
+        ]
+    }
+
+    /// Money leaves the salary account and enters checking.
+    fn salary(year: u16, month: u8, day: u8, centavos: i64) -> Transaction {
+        transaction(
+            year,
+            month,
+            day,
+            &[(SALARY, -centavos), (CHECKING, centavos)],
+        )
+    }
+
+    #[test]
+    fn nothing_at_all_leaves_nothing_to_assign() {
+        let result = ready_to_assign(month(2026, 12), &accounts(), &[], &[]);
+
+        assert_eq!(result, Ok(Money::from_centavos(0)));
+    }
+
+    #[test]
+    fn income_is_ready_to_assign() {
+        let transactions = [salary(2026, 12, 5, 300000)];
+
+        let result = ready_to_assign(month(2026, 12), &accounts(), &[], &transactions);
+
+        assert_eq!(result, Ok(Money::from_centavos(300000)));
+    }
+
+    #[test]
+    fn an_assignment_uses_up_what_is_ready() {
+        let transactions = [salary(2026, 12, 5, 300000)];
+        let assignments = [assign(GROCERIES, 2026, 12, 60000)];
+
+        let result = ready_to_assign(month(2026, 12), &accounts(), &assignments, &transactions);
+
+        assert_eq!(result, Ok(Money::from_centavos(240000)));
+    }
+
+    #[test]
+    fn assigning_everything_leaves_zero() {
+        let transactions = [salary(2026, 12, 5, 300000)];
+        let assignments = [
+            assign(GROCERIES, 2026, 12, 150000),
+            assign(RENT, 2026, 12, 150000),
+        ];
+
+        let result = ready_to_assign(month(2026, 12), &accounts(), &assignments, &transactions);
+
+        assert_eq!(result, Ok(Money::from_centavos(0)));
+    }
+
+    #[test]
+    fn assigning_more_than_came_in_gives_a_negative_amount() {
+        let transactions = [salary(2026, 12, 5, 300000)];
+        let assignments = [assign(GROCERIES, 2026, 12, 350000)];
+
+        let result = ready_to_assign(month(2026, 12), &accounts(), &assignments, &transactions);
+
+        assert_eq!(result, Ok(Money::from_centavos(-50000)));
+    }
+
+    #[test]
+    fn taking_money_out_of_an_envelope_makes_it_ready_again() {
+        let transactions = [salary(2026, 12, 5, 300000)];
+        let assignments = [
+            assign(GROCERIES, 2026, 12, 60000),
+            assign(GROCERIES, 2026, 12, -10000),
+        ];
+
+        let result = ready_to_assign(month(2026, 12), &accounts(), &assignments, &transactions);
+
+        assert_eq!(result, Ok(Money::from_centavos(250000)));
+    }
+
+    #[test]
+    fn an_opening_balance_is_ready_to_assign() {
+        let transactions = [transaction(
+            2026,
+            12,
+            1,
+            &[(OPENING, -200000), (CHECKING, 200000)],
+        )];
+
+        let result = ready_to_assign(month(2026, 12), &accounts(), &[], &transactions);
+
+        assert_eq!(result, Ok(Money::from_centavos(200000)));
+    }
+
+    #[test]
+    fn an_opening_debt_lowers_what_is_ready() {
+        let transactions = [
+            transaction(2026, 12, 1, &[(OPENING, -200000), (CHECKING, 200000)]),
+            transaction(2026, 12, 1, &[(CARD, -80000), (OPENING, 80000)]),
+        ];
+
+        let result = ready_to_assign(month(2026, 12), &accounts(), &[], &transactions);
+
+        assert_eq!(result, Ok(Money::from_centavos(120000)));
+    }
+
+    #[test]
+    fn what_was_not_assigned_carries_into_the_next_year() {
+        let transactions = [salary(2026, 12, 5, 300000)];
+        let assignments = [assign(GROCERIES, 2026, 12, 60000)];
+
+        let result = ready_to_assign(month(2027, 1), &accounts(), &assignments, &transactions);
+
+        assert_eq!(result, Ok(Money::from_centavos(240000)));
+    }
+
+    #[test]
+    fn income_of_a_later_month_is_not_ready_yet() {
+        let transactions = [salary(2026, 12, 5, 300000), salary(2027, 1, 5, 300000)];
+
+        let result = ready_to_assign(month(2026, 12), &accounts(), &[], &transactions);
+
+        assert_eq!(result, Ok(Money::from_centavos(300000)));
+    }
+
+    #[test]
+    fn an_assignment_of_a_later_month_is_not_counted() {
+        let transactions = [salary(2026, 12, 5, 300000)];
+        let assignments = [
+            assign(GROCERIES, 2026, 12, 60000),
+            assign(GROCERIES, 2027, 1, 60000),
+        ];
+
+        let result = ready_to_assign(month(2026, 12), &accounts(), &assignments, &transactions);
+
+        assert_eq!(result, Ok(Money::from_centavos(240000)));
+    }
+
+    #[test]
+    fn spending_does_not_change_what_is_ready() {
+        let transactions = [
+            salary(2026, 12, 5, 300000),
+            purchase(2026, 12, 6, GROCERIES, 5000),
+        ];
+
+        let result = ready_to_assign(month(2026, 12), &accounts(), &[], &transactions);
+
+        assert_eq!(result, Ok(Money::from_centavos(300000)));
+    }
+
+    #[test]
+    fn a_transfer_between_asset_accounts_does_not_change_what_is_ready() {
+        let transactions = [
+            salary(2026, 12, 5, 300000),
+            transaction(2026, 12, 7, &[(CHECKING, -100000), (SAVINGS, 100000)]),
+        ];
+
+        let result = ready_to_assign(month(2026, 12), &accounts(), &[], &transactions);
+
+        assert_eq!(result, Ok(Money::from_centavos(300000)));
+    }
+
+    #[test]
+    fn an_account_missing_from_the_list_is_not_counted() {
+        let transactions = [salary(2026, 12, 5, 300000)];
+        let without_salary = [Account::new(id(CHECKING), AccountKind::Asset)];
+
+        let result = ready_to_assign(month(2026, 12), &without_salary, &[], &transactions);
+
+        assert_eq!(result, Ok(Money::from_centavos(0)));
+    }
+
+    #[test]
+    fn an_account_listed_twice_is_counted_once() {
+        let transactions = [salary(2026, 12, 5, 300000)];
+        let mut listed_twice = accounts();
+        listed_twice.push(Account::new(id(SALARY), AccountKind::Income));
+
+        let result = ready_to_assign(month(2026, 12), &listed_twice, &[], &transactions);
+
+        assert_eq!(result, Ok(Money::from_centavos(300000)));
+    }
+
+    #[test]
+    fn the_order_of_income_does_not_matter() {
+        let transactions = [
+            salary(2026, 12, 5, MAX),
+            salary(2026, 12, 6, MAX),
+            salary(2026, 12, 7, -MAX),
+        ];
+
+        let result = ready_to_assign(month(2026, 12), &accounts(), &[], &transactions);
+
+        assert_eq!(result, Ok(Money::from_centavos(MAX)));
+    }
+
+    #[test]
+    fn ready_to_assign_refuses_an_amount_too_large_to_store() {
+        let transactions = [salary(2026, 12, 5, MAX), salary(2026, 12, 6, MAX)];
+
+        let result = ready_to_assign(month(2026, 12), &accounts(), &[], &transactions);
+
+        assert_eq!(result, Err(BudgetError::AmountTooLarge));
+    }
+
+    #[test]
+    fn ready_to_assign_refuses_an_amount_too_negative_to_store() {
+        let assignments = [
+            assign(GROCERIES, 2026, 12, MAX),
+            assign(RENT, 2026, 12, MAX),
+        ];
+
+        let result = ready_to_assign(month(2026, 12), &accounts(), &assignments, &[]);
+
+        assert_eq!(result, Err(BudgetError::AmountTooLarge));
+    }
+
+    #[test]
+    fn ready_to_assign_refuses_the_smallest_amount() {
+        let assignments = [assign(GROCERIES, 2026, 12, MAX), assign(RENT, 2026, 12, 1)];
+
+        let result = ready_to_assign(month(2026, 12), &accounts(), &assignments, &[]);
 
         assert_eq!(result, Err(BudgetError::AmountTooLarge));
     }

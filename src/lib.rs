@@ -9,7 +9,7 @@ mod transaction;
 
 pub use account::{Account, AccountId, AccountKind};
 pub use balance::{BalanceError, balance};
-pub use budget::{Assignment, AssignmentError, BudgetError, available, spent};
+pub use budget::{Assignment, AssignmentError, BudgetError, available, ready_to_assign, spent};
 pub use date::{Date, DateError, Month};
 pub use money::Money;
 pub use transaction::{Leg, Transaction, TransactionError};
