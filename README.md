@@ -31,7 +31,9 @@ The library is at its very beginning. Today it has:
 - `available`, a function that works out how much is left in a category at the end of a
   month. It counts every month up to that one, so leftovers and overspending carry over.
 - `ready_to_assign`, a function that works out how much money has come in (income and
-  opening balances) and has not been given to a category yet.
+  opening balances) and has not been given to a category yet. Money assigned to a later
+  month counts as given. The function needs the list of every account, and answers with
+  an error if a transaction or an assignment names one that is missing.
 - `add`, a placeholder function that exists so the other iaireal repositories have
   something to depend on while the project's structure is built.
 

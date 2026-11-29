@@ -126,10 +126,21 @@ impl Assignment {
 }
 
 /// Why a budget amount could not be worked out.
+///
+/// [`spent`] and [`available`] only ever return `AmountTooLarge`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BudgetError {
     /// The amount was too large or too negative to store.
     AmountTooLarge,
+
+    /// A leg or an assignment named an account that was not in the list of
+    /// accounts given to [`ready_to_assign`]. Without the account's kind the
+    /// function cannot tell whether the money is income, so it refuses to
+    /// answer with a number that might be wrong.
+    UnknownAccount {
+        /// The account that was not in the list.
+        account: AccountId,
+    },
 }
 
 /// Turns the error into a sentence, for logs and for `to_string()`.
@@ -138,6 +149,13 @@ impl fmt::Display for BudgetError {
         match self {
             BudgetError::AmountTooLarge => {
                 write!(f, "the budget amount is too large")
+            }
+            BudgetError::UnknownAccount { account } => {
+                write!(
+                    f,
+                    "account {} is not in the list of accounts",
+                    account.value()
+                )
             }
         }
     }
@@ -278,6 +296,11 @@ pub fn available(
     to_money(assigned - spent)
 }
 
+/// Says whether an account is in the list.
+fn is_listed(account: AccountId, accounts: &[Account]) -> bool {
+    accounts.iter().any(|listed| listed.id() == account)
+}
+
 /// Says whether an account is one that money comes in from: an income
 /// account or an equity account in the list.
 ///
@@ -296,27 +319,30 @@ fn brings_money_in(account: AccountId, accounts: &[Account]) -> bool {
 /// Money that has come in is the legs of income accounts (a salary) and of
 /// equity accounts (opening balances: what the user already had, or owed,
 /// when they started), in transactions dated in that month or earlier. From
-/// that, every assignment of that month or earlier is subtracted.
+/// that, every assignment is subtracted, including the assignments of later
+/// months.
+///
+/// Later assignments count because that money is already spoken for. If a
+/// December salary is assigned to January's rent, December must not show it
+/// as free, or it would be assigned a second time.
 ///
 /// A result of zero means every real has been given a job. A negative
 /// result means more was assigned than came in.
 ///
 /// The list of accounts tells the function which accounts are income and
-/// equity. Two things follow from that, and the caller must mind both:
+/// equity, so it must hold every account that the transactions and the
+/// assignments name. An account listed more than once counts once. If it is
+/// listed with different kinds, it counts when any listing says income or
+/// equity.
 ///
-/// - A leg whose account is not in the list is not counted, and that is not
-///   an error. Give the function every account, or income will be missing
-///   from the answer. Assignments are always counted, whatever the list
-///   holds.
-/// - An account listed more than once counts once. If it is listed with
-///   different kinds, it counts when any listing says income or equity.
-///
-/// Assignments and transactions of later months are ignored. So money
-/// assigned in January does not lower what is ready in December: a caller
-/// that lets the user plan ahead should also ask about the later month,
-/// where assigning the same money twice shows up as a negative result.
+/// Transactions of later months are ignored: income counts from the month
+/// it arrives.
 ///
 /// # Errors
+///
+/// Returns [`BudgetError::UnknownAccount`] if a leg of any transaction given,
+/// or any assignment given, names an account that is not in the list. This
+/// is checked first, and for later months too.
 ///
 /// Returns [`BudgetError::AmountTooLarge`] if the amount does not fit in
 /// [`Money`].
@@ -359,6 +385,26 @@ pub fn ready_to_assign(
     assignments: &[Assignment],
     transactions: &[Transaction],
 ) -> Result<Money, BudgetError> {
+    // Every account must be known before anything is added. `find` returns
+    // the first leg whose account is missing, if there is one, and `if let`
+    // runs its block only in that case.
+    let unknown_leg = transactions
+        .iter()
+        .flat_map(|transaction| transaction.legs())
+        .find(|leg| !is_listed(leg.account(), accounts));
+    if let Some(leg) = unknown_leg {
+        let account = leg.account();
+        return Err(BudgetError::UnknownAccount { account });
+    }
+
+    let unknown_assignment = assignments
+        .iter()
+        .find(|assignment| !is_listed(assignment.category, accounts));
+    if let Some(assignment) = unknown_assignment {
+        let account = assignment.category;
+        return Err(BudgetError::UnknownAccount { account });
+    }
+
     // Legs of income and equity accounts are negative when money enters the
     // user's accounts (it leaves the salary account to enter checking), so
     // this total is negative when money has come in.
@@ -370,9 +416,9 @@ pub fn ready_to_assign(
         .map(|leg| i128::from(leg.amount().centavos()))
         .sum();
 
+    // Every assignment counts, whatever its month.
     let assigned: i128 = assignments
         .iter()
-        .filter(|assignment| assignment.month <= month)
         .map(|assignment| i128::from(assignment.amount.centavos()))
         .sum();
 
@@ -887,7 +933,7 @@ mod tests {
     }
 
     #[test]
-    fn an_assignment_of_a_later_month_is_not_counted() {
+    fn an_assignment_of_a_later_month_is_counted_too() {
         let transactions = [salary(2026, 12, 5, 300000)];
         let assignments = [
             assign(GROCERIES, 2026, 12, 60000),
@@ -896,7 +942,7 @@ mod tests {
 
         let result = ready_to_assign(month(2026, 12), &accounts(), &assignments, &transactions);
 
-        assert_eq!(result, Ok(Money::from_centavos(240000)));
+        assert_eq!(result, Ok(Money::from_centavos(180000)));
     }
 
     #[test]
@@ -924,13 +970,36 @@ mod tests {
     }
 
     #[test]
-    fn an_account_missing_from_the_list_is_not_counted() {
+    fn refuses_a_leg_whose_account_is_not_listed() {
         let transactions = [salary(2026, 12, 5, 300000)];
         let without_salary = [Account::new(id(CHECKING), AccountKind::Asset)];
 
         let result = ready_to_assign(month(2026, 12), &without_salary, &[], &transactions);
 
-        assert_eq!(result, Ok(Money::from_centavos(0)));
+        let account = id(SALARY);
+        assert_eq!(result, Err(BudgetError::UnknownAccount { account }));
+    }
+
+    #[test]
+    fn refuses_an_unlisted_account_even_in_a_later_month() {
+        let transactions = [salary(2027, 1, 5, 300000)];
+        let without_salary = [Account::new(id(CHECKING), AccountKind::Asset)];
+
+        let result = ready_to_assign(month(2026, 12), &without_salary, &[], &transactions);
+
+        let account = id(SALARY);
+        assert_eq!(result, Err(BudgetError::UnknownAccount { account }));
+    }
+
+    #[test]
+    fn reports_an_unlisted_account_before_an_amount_too_large() {
+        let transactions = [salary(2026, 12, 5, MAX), salary(2026, 12, 6, MAX)];
+        let without_checking = [Account::new(id(SALARY), AccountKind::Income)];
+
+        let result = ready_to_assign(month(2026, 12), &without_checking, &[], &transactions);
+
+        let account = id(CHECKING);
+        assert_eq!(result, Err(BudgetError::UnknownAccount { account }));
     }
 
     #[test]
@@ -948,6 +1017,7 @@ mod tests {
     fn an_account_listed_with_two_kinds_counts_if_one_is_income() {
         let transactions = [salary(2026, 12, 5, 300000)];
         let two_kinds = [
+            Account::new(id(CHECKING), AccountKind::Asset),
             Account::new(id(SALARY), AccountKind::Asset),
             Account::new(id(SALARY), AccountKind::Income),
         ];
@@ -958,17 +1028,18 @@ mod tests {
     }
 
     #[test]
-    fn assignments_count_even_when_no_account_is_listed() {
-        let transactions = [salary(2026, 12, 5, 300000)];
+    fn refuses_an_assignment_whose_category_is_not_listed() {
         let assignments = [assign(GROCERIES, 2026, 12, 60000)];
+        let without_groceries = [Account::new(id(CHECKING), AccountKind::Asset)];
 
-        let result = ready_to_assign(month(2026, 12), &[], &assignments, &transactions);
+        let result = ready_to_assign(month(2026, 12), &without_groceries, &assignments, &[]);
 
-        assert_eq!(result, Ok(Money::from_centavos(-60000)));
+        let account = id(GROCERIES);
+        assert_eq!(result, Err(BudgetError::UnknownAccount { account }));
     }
 
     #[test]
-    fn money_assigned_twice_across_months_shows_in_the_later_month() {
+    fn money_assigned_twice_across_months_shows_in_both_months() {
         let transactions = [salary(2026, 12, 5, 300000)];
         let assignments = [
             assign(GROCERIES, 2027, 1, 300000),
@@ -978,7 +1049,7 @@ mod tests {
         let december = ready_to_assign(month(2026, 12), &accounts(), &assignments, &transactions);
         let january = ready_to_assign(month(2027, 1), &accounts(), &assignments, &transactions);
 
-        assert_eq!(december, Ok(Money::from_centavos(0)));
+        assert_eq!(december, Ok(Money::from_centavos(-300000)));
         assert_eq!(january, Ok(Money::from_centavos(-300000)));
     }
 
@@ -1056,6 +1127,10 @@ mod tests {
         assert_eq!(
             BudgetError::AmountTooLarge.to_string(),
             "the budget amount is too large"
+        );
+        assert_eq!(
+            BudgetError::UnknownAccount { account: id(7) }.to_string(),
+            "account 7 is not in the list of accounts"
         );
     }
 }
