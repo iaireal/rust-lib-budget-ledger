@@ -24,11 +24,18 @@ The library is at its very beginning. Today it has:
   says which rule broke.
 - `balance`, a function that works out how much an account holds by adding its legs
   across a list of transactions.
+- `Assignment`, an amount of money put into one category for one month. A category (an
+  "envelope") is an expense account, so an assignment to any other kind of account is
+  refused with an `AssignmentError`. A negative assignment takes money back out.
+- `spent`, a function that works out how much was spent in a category during one month.
+- `available`, a function that works out how much is left in a category at the end of a
+  month. It counts every month up to that one, so leftovers and overspending carry over.
 - `add`, a placeholder function that exists so the other iaireal repositories have
   something to depend on while the project's structure is built.
 
-Double-entry transactions, account kinds and balances are implemented. Envelope budgeting
-is not yet.
+Double-entry transactions, account kinds, balances and the first part of envelope
+budgeting are implemented. Working out how much money is still waiting to be assigned is
+not yet.
 
 ## What it is for
 
@@ -111,6 +118,44 @@ assert_eq!(balance(checking, &transactions), Ok(Money::from_centavos(295000)));
 
 This example is in the documentation of `balance`, where `cargo test` runs it too.
 
+A budget is worked out from assignments and transactions. Here R$ 600,00 is assigned to
+groceries in November and again in December, R$ 700,00 is spent in November and nothing
+in December:
+
+```rust
+use budget_ledger::{
+    available, Account, AccountId, AccountKind, Assignment, Date, Leg, Money, Month,
+    Transaction,
+};
+
+let checking = AccountId::new(1);
+let groceries = Account::new(AccountId::new(2), AccountKind::Expense);
+let november = Month::new(2026, 11).unwrap();
+let december = Month::new(2026, 12).unwrap();
+
+let assignments = vec![
+    Assignment::new(groceries, november, Money::from_centavos(60000)).unwrap(),
+    Assignment::new(groceries, december, Money::from_centavos(60000)).unwrap(),
+];
+let transactions = vec![
+    Transaction::new(Date::new(2026, 11, 14).unwrap(), vec![
+        Leg::new(checking, Money::from_centavos(-70000)),
+        Leg::new(groceries.id(), Money::from_centavos(70000)),
+    ])
+    .unwrap(),
+];
+
+// November is overspent by R$ 100,00.
+let left = available(groceries.id(), november, &assignments, &transactions);
+assert_eq!(left, Ok(Money::from_centavos(-10000)));
+
+// December starts R$ 100,00 short, so R$ 500,00 of its R$ 600,00 is left.
+let left = available(groceries.id(), december, &assignments, &transactions);
+assert_eq!(left, Ok(Money::from_centavos(50000)));
+```
+
+This example is in the documentation of `available`, where `cargo test` runs it too.
+
 [lambda-budget-ledger-add](https://github.com/iaireal/lambda-budget-ledger-add) is a
 complete example of a program that uses the library.
 
@@ -131,6 +176,7 @@ cargo clippy --all-targets -- -D warnings    # run the linter
 | `src/money.rs` | The `Money` type and its tests |
 | `src/account.rs` | `AccountId`, `Account`, `AccountKind` and their tests |
 | `src/balance.rs` | The `balance` function, `BalanceError` and their tests |
+| `src/budget.rs` | Envelope budgeting: `Assignment`, `spent`, `available`, their errors and their tests |
 | `src/date.rs` | `Date`, `Month`, `DateError` and their tests |
 | `src/transaction.rs` | `Leg`, `Transaction`, `TransactionError` and their tests |
 | `docs/superpowers/` | The design documents and implementation plans behind the code |
