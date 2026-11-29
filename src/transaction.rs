@@ -38,8 +38,8 @@ impl Leg {
 /// Why a list of legs was refused as a transaction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransactionError {
-    /// There were fewer than two legs. Money has to leave one account and
-    /// enter another, so one leg is never enough.
+    /// There were fewer than two legs. A transaction needs a leg where money
+    /// leaves and a leg where it enters, so one leg is never enough.
     TooFewLegs,
 
     /// A leg had an amount of zero. A leg that moves nothing is a mistake.
@@ -224,6 +224,13 @@ mod tests {
         let result = Transaction::new(vec![leg(1, 5000)]);
 
         assert_eq!(result, Err(TransactionError::TooFewLegs));
+    }
+
+    #[test]
+    fn refuses_a_leg_of_zero_among_legs_that_balance() {
+        let result = Transaction::new(vec![leg(1, -5000), leg(2, 5000), leg(3, 0)]);
+
+        assert_eq!(result, Err(TransactionError::ZeroLeg));
     }
 
     #[test]
