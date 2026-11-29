@@ -111,9 +111,9 @@ come in and has not been given to an envelope yet, as of that month.
 - Money that has come in is the legs of income accounts and of equity accounts (opening
   balances), in transactions dated in that month or earlier. Those legs are negative
   when money enters the user's accounts, so the function turns the sign around.
-- From that it subtracts every assignment in that month or earlier.
+- From that it subtracts every assignment, including the assignments of later months.
 - The function needs the list of `Account`s to know which accounts are income and
-  equity. A leg whose account is not in the list is not counted.
+  equity. A leg or an assignment whose account is not in the list is an error.
 
 A result of zero means every real has a job. A negative result means more was assigned
 than came in.
@@ -129,9 +129,17 @@ Groceries. Ready to assign in December is R$ 2.400,00.
 - Opening balances (equity) count as money to assign, so money the user already had when
   they started can be budgeted. An opening debt lowers the amount to assign.
 - Income counts in the month it arrives, not the month after.
-- Assignments and transactions dated after the month asked about are ignored.
-- An account missing from the list given to `ready_to_assign` is ignored instead of
-  being an error.
+- `spent` and `available` ignore assignments and transactions dated after the month
+  asked about.
+
+Changed after the code review of step 3:
+
+- `ready_to_assign` subtracts the assignments of later months too. Money assigned ahead
+  is already spoken for; if an earlier month still showed it as free, it could be
+  assigned twice. Income of later months is still not counted.
+- An account missing from the list given to `ready_to_assign` is an error
+  (`UnknownAccount`), not skipped. A number worked out without knowing an account's kind
+  could disagree with the ledger.
 
 ## Left to the builder
 
