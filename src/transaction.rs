@@ -84,10 +84,10 @@ impl Error for TransactionError {}
 /// Money moving between accounts on one day.
 ///
 /// A transaction is a date and a list of legs that obeys the bookkeeping
-/// rules. The only
-/// way to make one is [`Transaction::new`], which checks the rules, and the
-/// legs cannot be changed afterwards. So any `Transaction` that exists is
-/// valid, and code that receives one never has to check it again.
+/// rules. The only way to make one is [`Transaction::new`], which checks the
+/// rules, and the legs cannot be changed afterwards. So any `Transaction`
+/// that exists is valid, and code that receives one never has to check it
+/// again.
 ///
 /// # Example
 ///

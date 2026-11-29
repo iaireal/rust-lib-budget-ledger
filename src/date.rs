@@ -110,6 +110,8 @@ fn is_leap_year(year: u16) -> bool {
 /// that exists is a real day.
 ///
 /// Dates can be compared with `<`, `>` and `==`: an earlier day is smaller.
+/// As with [`Month`], Rust compares the fields from top to bottom, which is
+/// why they are in the order year, month, day.
 ///
 /// # Example
 ///

@@ -30,12 +30,14 @@ The library is at its very beginning. Today it has:
 - `spent`, a function that works out how much was spent in a category during one month.
 - `available`, a function that works out how much is left in a category at the end of a
   month. It counts every month up to that one, so leftovers and overspending carry over.
+- `ready_to_assign`, a function that works out how much money has come in (income and
+  opening balances) and has not been given to a category yet.
 - `add`, a placeholder function that exists so the other iaireal repositories have
   something to depend on while the project's structure is built.
 
-Double-entry transactions, account kinds, balances and the first part of envelope
-budgeting are implemented. Working out how much money is still waiting to be assigned is
-not yet.
+Double-entry transactions, account kinds, balances and envelope budgeting are
+implemented. Targets for a category and special handling of credit card payments are not
+yet.
 
 ## What it is for
 
@@ -156,6 +158,10 @@ assert_eq!(left, Ok(Money::from_centavos(50000)));
 
 This example is in the documentation of `available`, where `cargo test` runs it too.
 
+`ready_to_assign` answers how much money still has no job. Its documentation has an
+example: a salary of R$ 3.000,00 arrives, R$ 600,00 is assigned to groceries, and
+R$ 2.400,00 is ready to assign.
+
 [lambda-budget-ledger-add](https://github.com/iaireal/lambda-budget-ledger-add) is a
 complete example of a program that uses the library.
 
@@ -176,7 +182,7 @@ cargo clippy --all-targets -- -D warnings    # run the linter
 | `src/money.rs` | The `Money` type and its tests |
 | `src/account.rs` | `AccountId`, `Account`, `AccountKind` and their tests |
 | `src/balance.rs` | The `balance` function, `BalanceError` and their tests |
-| `src/budget.rs` | Envelope budgeting: `Assignment`, `spent`, `available`, their errors and their tests |
+| `src/budget.rs` | Envelope budgeting: `Assignment`, `spent`, `available`, `ready_to_assign`, their errors and their tests |
 | `src/date.rs` | `Date`, `Month`, `DateError` and their tests |
 | `src/transaction.rs` | `Leg`, `Transaction`, `TransactionError` and their tests |
 | `docs/superpowers/` | The design documents and implementation plans behind the code |
