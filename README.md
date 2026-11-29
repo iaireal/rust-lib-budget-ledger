@@ -11,6 +11,9 @@ The library is at its very beginning. Today it has:
   added with `+`.
 - `AccountId`, a number that identifies an account. The library never sees an account's
   name.
+- `Account` and `AccountKind`. An account is an identifier plus its kind: asset (what the
+  user owns), liability (what the user owes), income, expense or equity (the other side
+  of an opening balance).
 - `Leg`, one account and one amount: positive when money enters the account, negative
   when it leaves.
 - `Transaction`, a list of legs that is only created if it obeys the rules: at least two
@@ -19,8 +22,8 @@ The library is at its very beginning. Today it has:
 - `add`, a placeholder function that exists so the other iaireal repositories have
   something to depend on while the project's structure is built.
 
-Double-entry transactions are implemented. Account kinds, balances and envelope budgeting
-are not yet.
+Double-entry transactions and account kinds are implemented. Balances and envelope
+budgeting are not yet.
 
 ## What it is for
 
@@ -90,7 +93,7 @@ cargo clippy --all-targets -- -D warnings    # run the linter
 | ---- | -------- |
 | `src/lib.rs` | The library's starting point: lists the modules and what they make public |
 | `src/money.rs` | The `Money` type and its tests |
-| `src/account.rs` | The `AccountId` type and its tests |
+| `src/account.rs` | `AccountId`, `Account`, `AccountKind` and their tests |
 | `src/transaction.rs` | `Leg`, `Transaction`, `TransactionError` and their tests |
 | `docs/superpowers/` | The design documents and implementation plans behind the code |
 | `Cargo.toml` | The Rust package and its dependencies |

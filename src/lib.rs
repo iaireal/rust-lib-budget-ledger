@@ -4,7 +4,7 @@ mod account;
 mod money;
 mod transaction;
 
-pub use account::AccountId;
+pub use account::{Account, AccountId, AccountKind};
 pub use money::Money;
 pub use transaction::{Leg, Transaction, TransactionError};
 
