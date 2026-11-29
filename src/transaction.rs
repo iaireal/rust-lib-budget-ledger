@@ -85,6 +85,32 @@ impl Error for TransactionError {}
 /// way to make one is [`Transaction::new`], which checks the rules, and the
 /// legs cannot be changed afterwards. So any `Transaction` that exists is
 /// valid, and code that receives one never has to check it again.
+///
+/// # Example
+///
+/// Buying R$ 50,00 of groceries with the checking account:
+///
+/// ```
+/// use budget_ledger::{AccountId, Leg, Money, Transaction, TransactionError};
+///
+/// let checking = AccountId::new(1);
+/// let groceries = AccountId::new(2);
+///
+/// // R$ 50,00 leaves checking and enters groceries: the legs sum to zero.
+/// let purchase = Transaction::new(vec![
+///     Leg::new(checking, Money::from_centavos(-5000)),
+///     Leg::new(groceries, Money::from_centavos(5000)),
+/// ]);
+/// assert!(purchase.is_ok());
+///
+/// // R$ 50,00 leaves checking but only R$ 40,00 arrives: refused.
+/// let mistake = Transaction::new(vec![
+///     Leg::new(checking, Money::from_centavos(-5000)),
+///     Leg::new(groceries, Money::from_centavos(4000)),
+/// ]);
+/// let sum = Money::from_centavos(-1000);
+/// assert_eq!(mistake, Err(TransactionError::DoesNotSumToZero { sum }));
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transaction {
     legs: Vec<Leg>,

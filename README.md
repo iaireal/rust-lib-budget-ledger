@@ -9,10 +9,18 @@ The library is at its very beginning. Today it has:
 
 - `Money`, an amount in reais stored as a whole number of centavos. Two amounts can be
   added with `+`.
+- `AccountId`, a number that identifies an account. The library never sees an account's
+  name.
+- `Leg`, one account and one amount: positive when money enters the account, negative
+  when it leaves.
+- `Transaction`, a list of legs that is only created if it obeys the rules: at least two
+  legs, no leg of zero, and the legs sum to zero. Otherwise a `TransactionError` says
+  which rule broke.
 - `add`, a placeholder function that exists so the other iaireal repositories have
   something to depend on while the project's structure is built.
 
-None of the bookkeeping described below is implemented yet.
+Double-entry transactions are implemented. Account kinds, balances and envelope budgeting
+are not yet.
 
 ## What it is for
 
@@ -38,12 +46,32 @@ The library is not published on crates.io. Depend on it through its git URL in
 budget-ledger = { git = "https://github.com/iaireal/rust-lib-budget-ledger", version = "0.1.0" }
 ```
 
-In Rust code the crate is called `budget_ledger`, with an underscore:
+In Rust code the crate is called `budget_ledger`, with an underscore. This records buying
+R$ 50,00 of groceries with the checking account:
 
 ```rust
-let sum = budget_ledger::add(2, 3);
-assert_eq!(sum, 5);
+use budget_ledger::{AccountId, Leg, Money, Transaction, TransactionError};
+
+let checking = AccountId::new(1);
+let groceries = AccountId::new(2);
+
+// R$ 50,00 leaves checking and enters groceries: the legs sum to zero.
+let purchase = Transaction::new(vec![
+    Leg::new(checking, Money::from_centavos(-5000)),
+    Leg::new(groceries, Money::from_centavos(5000)),
+]);
+assert!(purchase.is_ok());
+
+// R$ 50,00 leaves checking but only R$ 40,00 arrives: refused.
+let mistake = Transaction::new(vec![
+    Leg::new(checking, Money::from_centavos(-5000)),
+    Leg::new(groceries, Money::from_centavos(4000)),
+]);
+let sum = Money::from_centavos(-1000);
+assert_eq!(mistake, Err(TransactionError::DoesNotSumToZero { sum }));
 ```
+
+The same example is in the documentation of `Transaction`, where `cargo test` runs it.
 
 [lambda-budget-ledger-add](https://github.com/iaireal/lambda-budget-ledger-add) is a
 complete example of a program that uses the library.
@@ -62,6 +90,9 @@ cargo clippy --all-targets -- -D warnings    # run the linter
 | ---- | -------- |
 | `src/lib.rs` | The library's starting point: lists the modules and what they make public |
 | `src/money.rs` | The `Money` type and its tests |
+| `src/account.rs` | The `AccountId` type and its tests |
+| `src/transaction.rs` | `Leg`, `Transaction`, `TransactionError` and their tests |
+| `docs/superpowers/` | The design documents and implementation plans behind the code |
 | `Cargo.toml` | The Rust package and its dependencies |
 | `rust-toolchain.toml` | The Rust version and components rustup installs |
 | `.github/workflows/ci.yml` | Runs the formatter, the linter and the tests on every pull request and on every push to `main` |
