@@ -16,9 +16,12 @@ The library is at its very beginning. Today it has:
   of an opening balance).
 - `Leg`, one account and one amount: positive when money enters the account, negative
   when it leaves.
-- `Transaction`, a list of legs that is only created if it obeys the rules: at least two
-  legs, no leg of zero, and the legs sum to zero. Otherwise a `TransactionError` says
-  which rule broke.
+- `Date` and `Month`. A date is a calendar day and is only created if the day exists, so
+  30 February is refused with a `DateError`. A month is a year and a month, such as
+  December 2026. Both can be compared: earlier is smaller.
+- `Transaction`, a date and a list of legs that is only created if it obeys the rules: at
+  least two legs, no leg of zero, and the legs sum to zero. Otherwise a `TransactionError`
+  says which rule broke.
 - `balance`, a function that works out how much an account holds by adding its legs
   across a list of transactions.
 - `add`, a placeholder function that exists so the other iaireal repositories have
@@ -55,20 +58,21 @@ In Rust code the crate is called `budget_ledger`, with an underscore. This recor
 R$ 50,00 of groceries with the checking account:
 
 ```rust
-use budget_ledger::{AccountId, Leg, Money, Transaction, TransactionError};
+use budget_ledger::{AccountId, Date, Leg, Money, Transaction, TransactionError};
 
+let today = Date::new(2026, 12, 5).unwrap();
 let checking = AccountId::new(1);
 let groceries = AccountId::new(2);
 
 // R$ 50,00 leaves checking and enters groceries: the legs sum to zero.
-let purchase = Transaction::new(vec![
+let purchase = Transaction::new(today, vec![
     Leg::new(checking, Money::from_centavos(-5000)),
     Leg::new(groceries, Money::from_centavos(5000)),
 ]);
 assert!(purchase.is_ok());
 
 // R$ 50,00 leaves checking but only R$ 40,00 arrives: refused.
-let mistake = Transaction::new(vec![
+let mistake = Transaction::new(today, vec![
     Leg::new(checking, Money::from_centavos(-5000)),
     Leg::new(groceries, Money::from_centavos(4000)),
 ]);
@@ -82,19 +86,19 @@ A balance is worked out from the transactions. Here a salary of R$ 3.000,00 arri
 the checking account, then R$ 50,00 of groceries is paid from it:
 
 ```rust
-use budget_ledger::{balance, AccountId, Leg, Money, Transaction};
+use budget_ledger::{balance, AccountId, Date, Leg, Money, Transaction};
 
 let checking = AccountId::new(1);
 let groceries = AccountId::new(2);
 let salary = AccountId::new(3);
 
 let transactions = vec![
-    Transaction::new(vec![
+    Transaction::new(Date::new(2026, 12, 5).unwrap(), vec![
         Leg::new(salary, Money::from_centavos(-300000)),
         Leg::new(checking, Money::from_centavos(300000)),
     ])
     .unwrap(),
-    Transaction::new(vec![
+    Transaction::new(Date::new(2026, 12, 6).unwrap(), vec![
         Leg::new(checking, Money::from_centavos(-5000)),
         Leg::new(groceries, Money::from_centavos(5000)),
     ])
@@ -112,7 +116,8 @@ complete example of a program that uses the library.
 
 ## Development
 
-Requires [Rust](https://rustup.rs) 1.85 or later (the package uses the 2024 edition).
+Requires [Rust](https://rustup.rs) 1.87 or later (the package uses the 2024 edition and
+`is_multiple_of`).
 
 ```bash
 cargo test                                   # run the tests
@@ -126,6 +131,7 @@ cargo clippy --all-targets -- -D warnings    # run the linter
 | `src/money.rs` | The `Money` type and its tests |
 | `src/account.rs` | `AccountId`, `Account`, `AccountKind` and their tests |
 | `src/balance.rs` | The `balance` function, `BalanceError` and their tests |
+| `src/date.rs` | `Date`, `Month`, `DateError` and their tests |
 | `src/transaction.rs` | `Leg`, `Transaction`, `TransactionError` and their tests |
 | `docs/superpowers/` | The design documents and implementation plans behind the code |
 | `Cargo.toml` | The Rust package and its dependencies |

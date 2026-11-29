@@ -2,11 +2,13 @@
 
 mod account;
 mod balance;
+mod date;
 mod money;
 mod transaction;
 
 pub use account::{Account, AccountId, AccountKind};
 pub use balance::{BalanceError, balance};
+pub use date::{Date, DateError, Month};
 pub use money::Money;
 pub use transaction::{Leg, Transaction, TransactionError};
 
