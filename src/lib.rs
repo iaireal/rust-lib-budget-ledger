@@ -6,7 +6,7 @@ mod transaction;
 
 pub use account::AccountId;
 pub use money::Money;
-pub use transaction::Leg;
+pub use transaction::{Leg, Transaction, TransactionError};
 
 pub fn add(left: u64, right: u64) -> u64 {
     left + right
