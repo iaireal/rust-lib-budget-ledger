@@ -39,6 +39,9 @@ impl Error for BalanceError {}
 /// holds. The account's kind plays no part in the sum; it only says how to
 /// read the result.
 ///
+/// The dates of the transactions play no part: every transaction given is
+/// counted.
+///
 /// Nothing is remembered between calls: the balance is worked out from the
 /// transactions each time. The order of the transactions never changes the
 /// answer.
@@ -54,19 +57,19 @@ impl Error for BalanceError {}
 /// of groceries is paid from it:
 ///
 /// ```
-/// use budget_ledger::{balance, AccountId, Leg, Money, Transaction};
+/// use budget_ledger::{balance, AccountId, Date, Leg, Money, Transaction};
 ///
 /// let checking = AccountId::new(1);
 /// let groceries = AccountId::new(2);
 /// let salary = AccountId::new(3);
 ///
 /// let transactions = vec![
-///     Transaction::new(vec![
+///     Transaction::new(Date::new(2026, 12, 5).unwrap(), vec![
 ///         Leg::new(salary, Money::from_centavos(-300000)),
 ///         Leg::new(checking, Money::from_centavos(300000)),
 ///     ])
 ///     .unwrap(),
-///     Transaction::new(vec![
+///     Transaction::new(Date::new(2026, 12, 6).unwrap(), vec![
 ///         Leg::new(checking, Money::from_centavos(-5000)),
 ///         Leg::new(groceries, Money::from_centavos(5000)),
 ///     ])
@@ -102,6 +105,7 @@ pub fn balance(account: AccountId, transactions: &[Transaction]) -> Result<Money
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::date::Date;
     use crate::transaction::Leg;
 
     const MAX: i64 = i64::MAX;
@@ -114,7 +118,7 @@ mod tests {
                 Leg::new(AccountId::new(account), Money::from_centavos(centavos))
             })
             .collect();
-        Transaction::new(legs).unwrap()
+        Transaction::new(Date::new(2026, 12, 5).unwrap(), legs).unwrap()
     }
 
     /// A salary of R$ 3.000,00 arrives in checking (1) from salary (3), then

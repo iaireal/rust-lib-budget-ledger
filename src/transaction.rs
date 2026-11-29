@@ -4,6 +4,7 @@ use std::error::Error;
 use std::fmt;
 
 use crate::account::AccountId;
+use crate::date::Date;
 use crate::money::Money;
 
 /// One side of a transaction: an amount of money and the account it moves
@@ -80,9 +81,10 @@ impl fmt::Display for TransactionError {
 /// Rust's error handling.
 impl Error for TransactionError {}
 
-/// Money moving between accounts.
+/// Money moving between accounts on one day.
 ///
-/// A transaction is a list of legs that obeys the bookkeeping rules. The only
+/// A transaction is a date and a list of legs that obeys the bookkeeping
+/// rules. The only
 /// way to make one is [`Transaction::new`], which checks the rules, and the
 /// legs cannot be changed afterwards. So any `Transaction` that exists is
 /// valid, and code that receives one never has to check it again.
@@ -92,20 +94,21 @@ impl Error for TransactionError {}
 /// Buying R$ 50,00 of groceries with the checking account:
 ///
 /// ```
-/// use budget_ledger::{AccountId, Leg, Money, Transaction, TransactionError};
+/// use budget_ledger::{AccountId, Date, Leg, Money, Transaction, TransactionError};
 ///
+/// let today = Date::new(2026, 12, 5).unwrap();
 /// let checking = AccountId::new(1);
 /// let groceries = AccountId::new(2);
 ///
 /// // R$ 50,00 leaves checking and enters groceries: the legs sum to zero.
-/// let purchase = Transaction::new(vec![
+/// let purchase = Transaction::new(today, vec![
 ///     Leg::new(checking, Money::from_centavos(-5000)),
 ///     Leg::new(groceries, Money::from_centavos(5000)),
 /// ]);
 /// assert!(purchase.is_ok());
 ///
 /// // R$ 50,00 leaves checking but only R$ 40,00 arrives: refused.
-/// let mistake = Transaction::new(vec![
+/// let mistake = Transaction::new(today, vec![
 ///     Leg::new(checking, Money::from_centavos(-5000)),
 ///     Leg::new(groceries, Money::from_centavos(4000)),
 /// ]);
@@ -114,13 +117,16 @@ impl Error for TransactionError {}
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transaction {
+    date: Date,
     legs: Vec<Leg>,
 }
 
 impl Transaction {
-    /// Creates a transaction from its legs, if they obey the rules.
+    /// Creates a transaction from the day it happened and its legs, if the
+    /// legs obey the rules.
     ///
-    /// The rules, checked in this order:
+    /// The date needs no check here: a [`Date`] that exists is always a real
+    /// day. The rules for the legs, checked in this order:
     ///
     /// 1. There are at least two legs.
     /// 2. No leg has an amount of zero.
@@ -133,7 +139,7 @@ impl Transaction {
     /// # Errors
     ///
     /// Returns the [`TransactionError`] of the first rule that is broken.
-    pub fn new(legs: Vec<Leg>) -> Result<Transaction, TransactionError> {
+    pub fn new(date: Date, legs: Vec<Leg>) -> Result<Transaction, TransactionError> {
         if legs.len() < 2 {
             return Err(TransactionError::TooFewLegs);
         }
@@ -165,7 +171,12 @@ impl Transaction {
             return Err(TransactionError::DoesNotSumToZero { sum });
         }
 
-        Ok(Transaction { legs })
+        Ok(Transaction { date, legs })
+    }
+
+    /// Returns the day the transaction happened.
+    pub fn date(&self) -> Date {
+        self.date
     }
 
     /// Returns the legs, in the order they were given.
@@ -186,6 +197,20 @@ mod tests {
         assert_eq!(leg.amount(), Money::from_centavos(-5000));
     }
 
+    /// A date for the tests that are not about dates.
+    fn day() -> Date {
+        Date::new(2026, 12, 5).unwrap()
+    }
+
+    #[test]
+    fn a_transaction_keeps_its_date() {
+        let date = Date::new(2026, 11, 30).unwrap();
+
+        let transaction = Transaction::new(date, vec![leg(1, -5000), leg(2, 5000)]).unwrap();
+
+        assert_eq!(transaction.date(), date);
+    }
+
     /// Builds a leg from plain numbers, to keep the tests short.
     fn leg(account: u128, centavos: i64) -> Leg {
         Leg::new(AccountId::new(account), Money::from_centavos(centavos))
@@ -193,56 +218,56 @@ mod tests {
 
     #[test]
     fn accepts_two_legs_that_sum_to_zero() {
-        let transaction = Transaction::new(vec![leg(1, -5000), leg(2, 5000)]).unwrap();
+        let transaction = Transaction::new(day(), vec![leg(1, -5000), leg(2, 5000)]).unwrap();
 
         assert_eq!(transaction.legs(), [leg(1, -5000), leg(2, 5000)]);
     }
 
     #[test]
     fn accepts_a_split_across_three_accounts() {
-        let result = Transaction::new(vec![leg(1, -5000), leg(2, 3000), leg(3, 2000)]);
+        let result = Transaction::new(day(), vec![leg(1, -5000), leg(2, 3000), leg(3, 2000)]);
 
         assert!(result.is_ok());
     }
 
     #[test]
     fn accepts_the_same_account_in_every_leg() {
-        let result = Transaction::new(vec![leg(1, -5000), leg(1, 5000)]);
+        let result = Transaction::new(day(), vec![leg(1, -5000), leg(1, 5000)]);
 
         assert!(result.is_ok());
     }
 
     #[test]
     fn refuses_no_legs() {
-        let result = Transaction::new(vec![]);
+        let result = Transaction::new(day(), vec![]);
 
         assert_eq!(result, Err(TransactionError::TooFewLegs));
     }
 
     #[test]
     fn refuses_a_single_leg() {
-        let result = Transaction::new(vec![leg(1, 5000)]);
+        let result = Transaction::new(day(), vec![leg(1, 5000)]);
 
         assert_eq!(result, Err(TransactionError::TooFewLegs));
     }
 
     #[test]
     fn refuses_a_leg_of_zero_among_legs_that_balance() {
-        let result = Transaction::new(vec![leg(1, -5000), leg(2, 5000), leg(3, 0)]);
+        let result = Transaction::new(day(), vec![leg(1, -5000), leg(2, 5000), leg(3, 0)]);
 
         assert_eq!(result, Err(TransactionError::ZeroLeg));
     }
 
     #[test]
     fn refuses_a_leg_of_zero() {
-        let result = Transaction::new(vec![leg(1, 0), leg(2, 0)]);
+        let result = Transaction::new(day(), vec![leg(1, 0), leg(2, 0)]);
 
         assert_eq!(result, Err(TransactionError::ZeroLeg));
     }
 
     #[test]
     fn refuses_legs_that_do_not_sum_to_zero() {
-        let result = Transaction::new(vec![leg(1, -5000), leg(2, 4000)]);
+        let result = Transaction::new(day(), vec![leg(1, -5000), leg(2, 4000)]);
 
         let sum = Money::from_centavos(-1000);
         assert_eq!(result, Err(TransactionError::DoesNotSumToZero { sum }));
@@ -250,18 +275,24 @@ mod tests {
 
     #[test]
     fn accepts_huge_legs_that_sum_to_zero_in_any_order() {
-        let grouped = Transaction::new(vec![
-            leg(1, i64::MAX),
-            leg(2, i64::MAX),
-            leg(3, -i64::MAX),
-            leg(4, -i64::MAX),
-        ]);
-        let alternated = Transaction::new(vec![
-            leg(1, i64::MAX),
-            leg(3, -i64::MAX),
-            leg(2, i64::MAX),
-            leg(4, -i64::MAX),
-        ]);
+        let grouped = Transaction::new(
+            day(),
+            vec![
+                leg(1, i64::MAX),
+                leg(2, i64::MAX),
+                leg(3, -i64::MAX),
+                leg(4, -i64::MAX),
+            ],
+        );
+        let alternated = Transaction::new(
+            day(),
+            vec![
+                leg(1, i64::MAX),
+                leg(3, -i64::MAX),
+                leg(2, i64::MAX),
+                leg(4, -i64::MAX),
+            ],
+        );
 
         assert!(grouped.is_ok());
         assert!(alternated.is_ok());
@@ -269,56 +300,56 @@ mod tests {
 
     #[test]
     fn refuses_a_sum_too_large_to_store() {
-        let result = Transaction::new(vec![leg(1, i64::MAX), leg(2, i64::MAX)]);
+        let result = Transaction::new(day(), vec![leg(1, i64::MAX), leg(2, i64::MAX)]);
 
         assert_eq!(result, Err(TransactionError::AmountTooLarge));
     }
 
     #[test]
     fn refuses_a_sum_too_negative_to_store() {
-        let result = Transaction::new(vec![leg(1, -i64::MAX), leg(2, -i64::MAX)]);
+        let result = Transaction::new(day(), vec![leg(1, -i64::MAX), leg(2, -i64::MAX)]);
 
         assert_eq!(result, Err(TransactionError::AmountTooLarge));
     }
 
     #[test]
     fn refuses_the_smallest_amount_in_a_leg() {
-        let result = Transaction::new(vec![leg(1, i64::MIN), leg(2, i64::MAX), leg(3, 1)]);
+        let result = Transaction::new(day(), vec![leg(1, i64::MIN), leg(2, i64::MAX), leg(3, 1)]);
 
         assert_eq!(result, Err(TransactionError::AmountTooLarge));
     }
 
     #[test]
     fn refuses_the_smallest_amount_in_a_leg_before_the_sum() {
-        let result = Transaction::new(vec![leg(1, i64::MIN), leg(2, i64::MAX)]);
+        let result = Transaction::new(day(), vec![leg(1, i64::MIN), leg(2, i64::MAX)]);
 
         assert_eq!(result, Err(TransactionError::AmountTooLarge));
     }
 
     #[test]
     fn reports_a_zero_leg_before_an_amount_too_large() {
-        let result = Transaction::new(vec![leg(1, i64::MAX), leg(2, i64::MAX), leg(3, 0)]);
+        let result = Transaction::new(day(), vec![leg(1, i64::MAX), leg(2, i64::MAX), leg(3, 0)]);
 
         assert_eq!(result, Err(TransactionError::ZeroLeg));
     }
 
     #[test]
     fn reports_an_amount_too_large_before_the_sum() {
-        let result = Transaction::new(vec![leg(1, i64::MAX), leg(2, i64::MAX), leg(3, 5)]);
+        let result = Transaction::new(day(), vec![leg(1, i64::MAX), leg(2, i64::MAX), leg(3, 5)]);
 
         assert_eq!(result, Err(TransactionError::AmountTooLarge));
     }
 
     #[test]
     fn reports_too_few_legs_before_a_zero_leg() {
-        let result = Transaction::new(vec![leg(1, 0)]);
+        let result = Transaction::new(day(), vec![leg(1, 0)]);
 
         assert_eq!(result, Err(TransactionError::TooFewLegs));
     }
 
     #[test]
     fn reports_a_zero_leg_before_the_sum() {
-        let result = Transaction::new(vec![leg(1, 5000), leg(2, 0)]);
+        let result = Transaction::new(day(), vec![leg(1, 5000), leg(2, 0)]);
 
         assert_eq!(result, Err(TransactionError::ZeroLeg));
     }
