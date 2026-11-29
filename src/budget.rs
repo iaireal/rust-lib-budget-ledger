@@ -27,7 +27,8 @@ pub enum AssignmentError {
     /// The amount was zero. An assignment that moves nothing is a mistake.
     ZeroAmount,
 
-    /// The amount was too negative to store.
+    /// The amount was the smallest number the library can hold. It has no
+    /// positive opposite, so the assignment could never be undone.
     AmountTooLarge,
 }
 
@@ -172,6 +173,9 @@ fn to_money(total: i128) -> Result<Money, BudgetError> {
 ///
 /// Transactions of other months and legs of other accounts are ignored.
 ///
+/// The function does not check that the category is an expense account. It
+/// adds the legs of whatever account it is given.
+///
 /// # Errors
 ///
 /// Returns [`BudgetError::AmountTooLarge`] if the amount does not fit in
@@ -203,6 +207,10 @@ pub fn spent(
 /// negative amount carries into the next month.
 ///
 /// Assignments and transactions of later months are ignored.
+///
+/// The function does not check that the category is an expense account. An
+/// [`Assignment`] can only be made for one, so for any other account the
+/// result is just the account's legs with the sign turned around.
 ///
 /// # Errors
 ///
@@ -273,8 +281,9 @@ pub fn available(
 /// Says whether an account is one that money comes in from: an income
 /// account or an equity account in the list.
 ///
-/// `any` stops at the first account that matches, so an account that is
-/// listed twice still counts once.
+/// The answer is yes or no, so an account that is listed twice still counts
+/// once. If an account is listed with two different kinds, it counts when
+/// any of its listings says income or equity.
 fn brings_money_in(account: AccountId, accounts: &[Account]) -> bool {
     accounts.iter().any(|listed| {
         listed.id() == account && matches!(listed.kind(), AccountKind::Income | AccountKind::Equity)
@@ -293,8 +302,19 @@ fn brings_money_in(account: AccountId, accounts: &[Account]) -> bool {
 /// result means more was assigned than came in.
 ///
 /// The list of accounts tells the function which accounts are income and
-/// equity. A leg whose account is not in the list is not counted.
-/// Assignments and transactions of later months are ignored.
+/// equity. Two things follow from that, and the caller must mind both:
+///
+/// - A leg whose account is not in the list is not counted, and that is not
+///   an error. Give the function every account, or income will be missing
+///   from the answer. Assignments are always counted, whatever the list
+///   holds.
+/// - An account listed more than once counts once. If it is listed with
+///   different kinds, it counts when any listing says income or equity.
+///
+/// Assignments and transactions of later months are ignored. So money
+/// assigned in January does not lower what is ready in December: a caller
+/// that lets the user plan ahead should also ask about the later month,
+/// where assigning the same money twice shows up as a negative result.
 ///
 /// # Errors
 ///
@@ -922,6 +942,56 @@ mod tests {
         let result = ready_to_assign(month(2026, 12), &listed_twice, &[], &transactions);
 
         assert_eq!(result, Ok(Money::from_centavos(300000)));
+    }
+
+    #[test]
+    fn an_account_listed_with_two_kinds_counts_if_one_is_income() {
+        let transactions = [salary(2026, 12, 5, 300000)];
+        let two_kinds = [
+            Account::new(id(SALARY), AccountKind::Asset),
+            Account::new(id(SALARY), AccountKind::Income),
+        ];
+
+        let result = ready_to_assign(month(2026, 12), &two_kinds, &[], &transactions);
+
+        assert_eq!(result, Ok(Money::from_centavos(300000)));
+    }
+
+    #[test]
+    fn assignments_count_even_when_no_account_is_listed() {
+        let transactions = [salary(2026, 12, 5, 300000)];
+        let assignments = [assign(GROCERIES, 2026, 12, 60000)];
+
+        let result = ready_to_assign(month(2026, 12), &[], &assignments, &transactions);
+
+        assert_eq!(result, Ok(Money::from_centavos(-60000)));
+    }
+
+    #[test]
+    fn money_assigned_twice_across_months_shows_in_the_later_month() {
+        let transactions = [salary(2026, 12, 5, 300000)];
+        let assignments = [
+            assign(GROCERIES, 2027, 1, 300000),
+            assign(RENT, 2026, 12, 300000),
+        ];
+
+        let december = ready_to_assign(month(2026, 12), &accounts(), &assignments, &transactions);
+        let january = ready_to_assign(month(2027, 1), &accounts(), &assignments, &transactions);
+
+        assert_eq!(december, Ok(Money::from_centavos(0)));
+        assert_eq!(january, Ok(Money::from_centavos(-300000)));
+    }
+
+    #[test]
+    fn a_refund_in_a_later_month_gives_a_negative_spent() {
+        let transactions = [
+            purchase(2026, 11, 28, GROCERIES, 5000),
+            purchase(2026, 12, 2, GROCERIES, -2000),
+        ];
+
+        let result = spent(id(GROCERIES), month(2026, 12), &transactions);
+
+        assert_eq!(result, Ok(Money::from_centavos(-2000)));
     }
 
     #[test]
