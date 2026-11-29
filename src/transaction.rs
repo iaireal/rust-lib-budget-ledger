@@ -45,7 +45,8 @@ pub enum TransactionError {
     /// A leg had an amount of zero. A leg that moves nothing is a mistake.
     ZeroLeg,
 
-    /// Adding the legs gave an amount too large to store.
+    /// A leg, or the sum of all the legs, was an amount too large or too
+    /// negative to store.
     AmountTooLarge,
 
     /// The legs did not sum to zero, so money would appear or disappear.
@@ -123,8 +124,11 @@ impl Transaction {
     ///
     /// 1. There are at least two legs.
     /// 2. No leg has an amount of zero.
-    /// 3. The sum of the legs is not too large to store.
+    /// 3. No leg, and not the sum of all the legs, is too large or too
+    ///    negative to store.
     /// 4. The legs sum to zero.
+    ///
+    /// The order of the legs never changes the answer.
     ///
     /// # Errors
     ///
@@ -138,12 +142,24 @@ impl Transaction {
             return Err(TransactionError::ZeroLeg);
         }
 
-        let mut sum = Money::from_centavos(0);
-        for leg in &legs {
-            sum = sum
-                .checked_add(leg.amount)
-                .ok_or(TransactionError::AmountTooLarge)?;
+        // The smallest `i64` has no positive opposite, so such a leg could
+        // never be reversed. It is refused like any other amount that is too
+        // large.
+        if legs.iter().any(|leg| leg.amount.centavos() == i64::MIN) {
+            return Err(TransactionError::AmountTooLarge);
         }
+
+        // The legs are added as `i128`, a number type twice as wide as the
+        // `i64` inside `Money`. The total can never be too large for it, so
+        // the order of the legs cannot change the result.
+        let total: i128 = legs
+            .iter()
+            .map(|leg| i128::from(leg.amount.centavos()))
+            .sum();
+
+        // Back to `i64`. This fails only when the true sum does not fit.
+        let centavos = i64::try_from(total).map_err(|_| TransactionError::AmountTooLarge)?;
+        let sum = Money::from_centavos(centavos);
 
         if !sum.is_zero() {
             return Err(TransactionError::DoesNotSumToZero { sum });
@@ -226,23 +242,64 @@ mod tests {
     }
 
     #[test]
-    fn refuses_a_sum_that_overflows_on_the_way_to_zero() {
-        let result = Transaction::new(vec![
+    fn accepts_huge_legs_that_sum_to_zero_in_any_order() {
+        let grouped = Transaction::new(vec![
             leg(1, i64::MAX),
             leg(2, i64::MAX),
             leg(3, -i64::MAX),
             leg(4, -i64::MAX),
         ]);
+        let alternated = Transaction::new(vec![
+            leg(1, i64::MAX),
+            leg(3, -i64::MAX),
+            leg(2, i64::MAX),
+            leg(4, -i64::MAX),
+        ]);
+
+        assert!(grouped.is_ok());
+        assert!(alternated.is_ok());
+    }
+
+    #[test]
+    fn refuses_a_sum_too_large_to_store() {
+        let result = Transaction::new(vec![leg(1, i64::MAX), leg(2, i64::MAX)]);
 
         assert_eq!(result, Err(TransactionError::AmountTooLarge));
     }
 
     #[test]
-    fn refuses_the_smallest_amount_without_stopping() {
+    fn refuses_a_sum_too_negative_to_store() {
+        let result = Transaction::new(vec![leg(1, -i64::MAX), leg(2, -i64::MAX)]);
+
+        assert_eq!(result, Err(TransactionError::AmountTooLarge));
+    }
+
+    #[test]
+    fn refuses_the_smallest_amount_in_a_leg() {
+        let result = Transaction::new(vec![leg(1, i64::MIN), leg(2, i64::MAX), leg(3, 1)]);
+
+        assert_eq!(result, Err(TransactionError::AmountTooLarge));
+    }
+
+    #[test]
+    fn refuses_the_smallest_amount_in_a_leg_before_the_sum() {
         let result = Transaction::new(vec![leg(1, i64::MIN), leg(2, i64::MAX)]);
 
-        let sum = Money::from_centavos(-1);
-        assert_eq!(result, Err(TransactionError::DoesNotSumToZero { sum }));
+        assert_eq!(result, Err(TransactionError::AmountTooLarge));
+    }
+
+    #[test]
+    fn reports_a_zero_leg_before_an_amount_too_large() {
+        let result = Transaction::new(vec![leg(1, i64::MAX), leg(2, i64::MAX), leg(3, 0)]);
+
+        assert_eq!(result, Err(TransactionError::ZeroLeg));
+    }
+
+    #[test]
+    fn reports_an_amount_too_large_before_the_sum() {
+        let result = Transaction::new(vec![leg(1, i64::MAX), leg(2, i64::MAX), leg(3, 5)]);
+
+        assert_eq!(result, Err(TransactionError::AmountTooLarge));
     }
 
     #[test]

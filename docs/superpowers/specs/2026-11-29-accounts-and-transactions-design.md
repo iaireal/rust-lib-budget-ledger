@@ -74,6 +74,16 @@ The rules `Transaction::new` checks:
 
 The same account may appear in more than one leg.
 
+The rules are checked in this order, and the first one broken is the error returned: too
+few legs, a zero leg, an amount too large, a sum other than zero.
+
+Added after the code review of step 1:
+
+- The order of the legs never changes the answer. The legs are added in a wider number
+  type, so a running total cannot overflow on the way to a sum that fits.
+- A leg of the smallest possible amount (`i64::MIN`) is refused with `AmountTooLarge`. It
+  has no positive opposite, so a transaction holding it could never be reversed.
+
 `Money` gains `checked_add`, which returns "no result" when the sum is too large instead
 of stopping the program, and `is_zero`. The existing `+` stays as it is.
 
