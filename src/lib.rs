@@ -1,10 +1,12 @@
 //! The bookkeeping rules of iaireal.
 
 mod account;
+mod balance;
 mod money;
 mod transaction;
 
 pub use account::{Account, AccountId, AccountKind};
+pub use balance::{BalanceError, balance};
 pub use money::Money;
 pub use transaction::{Leg, Transaction, TransactionError};
 

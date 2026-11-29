@@ -19,11 +19,13 @@ The library is at its very beginning. Today it has:
 - `Transaction`, a list of legs that is only created if it obeys the rules: at least two
   legs, no leg of zero, and the legs sum to zero. Otherwise a `TransactionError` says
   which rule broke.
+- `balance`, a function that works out how much an account holds by adding its legs
+  across a list of transactions.
 - `add`, a placeholder function that exists so the other iaireal repositories have
   something to depend on while the project's structure is built.
 
-Double-entry transactions and account kinds are implemented. Balances and envelope
-budgeting are not yet.
+Double-entry transactions, account kinds and balances are implemented. Envelope budgeting
+is not yet.
 
 ## What it is for
 
@@ -76,6 +78,35 @@ assert_eq!(mistake, Err(TransactionError::DoesNotSumToZero { sum }));
 
 The same example is in the documentation of `Transaction`, where `cargo test` runs it.
 
+A balance is worked out from the transactions. Here a salary of R$ 3.000,00 arrives in
+the checking account, then R$ 50,00 of groceries is paid from it:
+
+```rust
+use budget_ledger::{balance, AccountId, Leg, Money, Transaction};
+
+let checking = AccountId::new(1);
+let groceries = AccountId::new(2);
+let salary = AccountId::new(3);
+
+let transactions = vec![
+    Transaction::new(vec![
+        Leg::new(salary, Money::from_centavos(-300000)),
+        Leg::new(checking, Money::from_centavos(300000)),
+    ])
+    .unwrap(),
+    Transaction::new(vec![
+        Leg::new(checking, Money::from_centavos(-5000)),
+        Leg::new(groceries, Money::from_centavos(5000)),
+    ])
+    .unwrap(),
+];
+
+// R$ 3.000,00 came in and R$ 50,00 went out: R$ 2.950,00 is left.
+assert_eq!(balance(checking, &transactions), Ok(Money::from_centavos(295000)));
+```
+
+This example is in the documentation of `balance`, where `cargo test` runs it too.
+
 [lambda-budget-ledger-add](https://github.com/iaireal/lambda-budget-ledger-add) is a
 complete example of a program that uses the library.
 
@@ -94,6 +125,7 @@ cargo clippy --all-targets -- -D warnings    # run the linter
 | `src/lib.rs` | The library's starting point: lists the modules and what they make public |
 | `src/money.rs` | The `Money` type and its tests |
 | `src/account.rs` | `AccountId`, `Account`, `AccountKind` and their tests |
+| `src/balance.rs` | The `balance` function, `BalanceError` and their tests |
 | `src/transaction.rs` | `Leg`, `Transaction`, `TransactionError` and their tests |
 | `docs/superpowers/` | The design documents and implementation plans behind the code |
 | `Cargo.toml` | The Rust package and its dependencies |
