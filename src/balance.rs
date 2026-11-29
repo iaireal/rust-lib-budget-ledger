@@ -35,6 +35,10 @@ impl Error for BalanceError {}
 /// belongs to the account. Legs of other accounts are ignored. An account
 /// that appears in no transaction has a balance of zero.
 ///
+/// The account is given by its [`AccountId`], because that is what a leg
+/// holds. The account's kind plays no part in the sum; it only says how to
+/// read the result.
+///
 /// Nothing is remembered between calls: the balance is worked out from the
 /// transactions each time. The order of the transactions never changes the
 /// answer.
@@ -85,6 +89,13 @@ pub fn balance(account: AccountId, transactions: &[Transaction]) -> Result<Money
 
     // Back to `i64`. This fails only when the true balance does not fit.
     let centavos = i64::try_from(total).map_err(|_| BalanceError::AmountTooLarge)?;
+
+    // The smallest `i64` has no positive opposite. A transaction refuses it
+    // in a leg for that reason, and a balance refuses it too.
+    if centavos == i64::MIN {
+        return Err(BalanceError::AmountTooLarge);
+    }
+
     Ok(Money::from_centavos(centavos))
 }
 
@@ -194,6 +205,18 @@ mod tests {
         ];
 
         let result = balance(AccountId::new(2), &transactions);
+
+        assert_eq!(result, Err(BalanceError::AmountTooLarge));
+    }
+
+    #[test]
+    fn refuses_a_balance_of_the_smallest_amount() {
+        let transactions = [
+            transaction(&[(1, -MAX), (2, MAX)]),
+            transaction(&[(1, -1), (2, 1)]),
+        ];
+
+        let result = balance(AccountId::new(1), &transactions);
 
         assert_eq!(result, Err(BalanceError::AmountTooLarge));
     }
